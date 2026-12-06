@@ -53,9 +53,15 @@
 
   /* Desenha o QR num <canvas> com logótipo ao centro (usa nível H). */
   function draw(canvas, text, opts) {
-    opts = opts || {}; const qr = encode(text, opts.logo ? 'H' : 'M'); const q = 3, n = qr.size + q * 2, px = opts.size || 640, s = px / n;
+    opts = opts || {}; const qr = encode(text, opts.logo ? 'H' : 'M'); const q = opts.square ? 4 : 3, n = qr.size + q * 2, px = opts.size || 640, s = px / n;
     canvas.width = canvas.height = px; const c = canvas.getContext('2d');
     c.fillStyle = opts.bg || '#fff'; c.fillRect(0, 0, px, px); c.fillStyle = opts.fg || '#07124a';
+    if (opts.square) {
+      const cell = Math.floor(px / n), start = Math.floor((px - qr.size * cell) / 2);
+      if (cell < 1) throw new Error('QR demasiado pequeno.');
+      qr.modules.forEach((row, y) => row.forEach((on, x) => { if (on) c.fillRect(start + x * cell, start + y * cell, cell, cell); }));
+      return qr;
+    }
     const rr = (x, y, w, h, r) => { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); c.fill(); };
     const inFinder = (x, y) => (x < 8 && y < 8) || (x >= qr.size - 8 && y < 8) || (x < 8 && y >= qr.size - 8);
     for (let y = 0; y < qr.size; y++) for (let x = 0; x < qr.size; x++) if (qr.modules[y][x] && !inFinder(x, y)) rr((x + q) * s, (y + q) * s, s * 1.02, s * 1.02, s * 0.28);

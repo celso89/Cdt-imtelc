@@ -28,13 +28,13 @@ async function loadFeed() {
     const { posts } = await GET(`/api/posts?type=${Feed.type}&q=${encodeURIComponent(Feed.q)}`); Feed.posts = posts;
     const now = Date.now() - 36e5; const up = posts.filter(p => p.type === 'evento' && p.event_at >= now).sort((a, b) => a.event_at - b.event_at);
     const evs = $('#evs');
-    if (evs) evs.innerHTML = up.length && !Feed.q && Feed.type !== 'anuncio' ? `<div class="sec-t">Próximos eventos</div><div class="evstrip">${up.slice(0, 8).map(p => { const d = new Date(p.event_at); return `<div class="card evc" data-open="${p.id}"><div class="dbox"><small>${MES3[d.getMonth()]}</small><b>${d.getDate()}</b></div><div class="grow"><b style="font-size:14px;line-height:1.25;display:block">${esc(p.title)}</b><span class="mut xs">${fTime(p.event_at)}${p.location ? ' · ' + esc(p.location) : ''}</span><br><span class="xs" style="color:#4ee088">${p.going} vão participar</span></div></div>`; }).join('')}</div>` : '';
+    if (evs) evs.innerHTML = up.length && !Feed.q && Feed.type !== 'anuncio' ? `<div class="sec-t">Próximos eventos</div><div class="evstrip">${up.slice(0, 8).map(p => { const [, month, day] = luandaInput(p.event_at).slice(0,10).split('-').map(Number); return `<div class="card evc" data-open="${p.id}"><div class="dbox"><small>${MES3[month-1]}</small><b>${day}</b></div><div class="grow"><b style="font-size:14px;line-height:1.25;display:block">${esc(p.title)}</b><span class="mut xs">${eventTime(p.event_at)}${p.location ? ' · ' + esc(p.location) : ''}</span><br><span class="xs" style="color:#4ee088">${p.going} vão participar</span></div></div>`; }).join('')}</div>` : '';
     let list = posts; if (Feed.type === 'evento') list = [...posts].sort((a, b) => (a.event_at >= now) === (b.event_at >= now) ? (a.event_at >= now ? a.event_at - b.event_at : b.event_at - a.event_at) : (a.event_at >= now ? -1 : 1));
     box.innerHTML = list.length ? list.map((p, i) => postCard(p, i)).join('') : `<div class="empty" style="grid-column:1/-1">${mascotImg}<h3>Ainda não há nada por aqui</h3><p>${Feed.q ? 'Nenhum resultado para a pesquisa.' : isEditor() ? 'Toca em «Publicar» para criar o primeiro anúncio, evento ou actividade.' : 'Em breve vais ver novidades do clube.'}</p></div>`;
   } catch (e) { box.innerHTML = `<div class="err" style="grid-column:1/-1">${esc(e.message)}</div>`; }
 }
 function postCard(p, i = 0) {
-  const when = p.event_at ? `<span>${ic('calendar')} ${esc(fFull(p.event_at))}</span>` : '';
+  const when = p.event_at ? `<span>${ic('calendar')} ${esc(eventFull(p.event_at))}</span>` : '';
   return `<article class="card post" data-open="${p.id}" style="animation-delay:${Math.min(i, 8) * 40}ms">
     ${p.cover ? `<img class="cover" src="/api/files/${p.cover}" alt="" loading="lazy">` : ''}
     <div class="pb"><div class="row">${typeTag(p.type)}${p.pinned ? '<span class="pin">📌 Fixado</span>' : ''}</div>
@@ -59,7 +59,7 @@ async function openPost(id) {
     <div class="row">${typeTag(post.type)}${post.pinned ? '<span class="pin">📌 Fixado</span>' : ''}</div>
     <h3 style="font-size:22px;margin:10px 0 6px">${esc(post.title)}</h3>
     <div class="row" style="margin-bottom:6px">${avatar({ id: post.author, name: post.author_name, avatar: post.author_avatar }, 'sm')}<span class="sm mut">${esc(post.author_name)} · ${ago(post.created_at)}</span></div>
-    ${post.event_at || post.location ? `<div class="info">${post.event_at ? `<div>${ic('calendar')} ${esc(fFull(post.event_at))}</div>` : ''}${post.location ? `<div>${ic('pin')} ${esc(post.location)}</div>` : ''}</div>` : ''}
+    ${post.event_at || post.location ? `<div class="info">${post.event_at ? `<div>${ic('calendar')} ${esc(eventFull(post.event_at))}</div>` : ''}${post.location ? `<div>${ic('pin')} ${esc(post.location)}</div>` : ''}</div>` : ''}
     ${post.body ? `<div class="body">${fmtText(post.body, App.user.username)}</div>` : ''}
     <div class="row wrap" style="margin:14px 0"><button class="act ${post.liked ? 'on' : ''}" id="pl">${ic('heart')} <span>${post.likes}</span></button>
       ${post.type !== 'anuncio' ? `<button class="btn sm ${post.im ? '' : 'ghost'}" id="pg">${post.im ? '✓ Vou participar' : 'Vou participar'} (${post.going})</button>` : ''}
@@ -84,28 +84,29 @@ async function openPost(id) {
 }
 function loadFeedSoft() { if (App.route === 'inicio') loadFeed(); }
 
-function openComposer(post) {
-  const edit = !!post; let type = post?.type || 'anuncio'; let cover = post?.cover || null; let coverChanged = false; let busy = false;
+function openComposer(post, opts = {}) {
+  const edit = !!post; let type = post?.type || opts.type || 'anuncio'; let cover = post?.cover || null; let coverChanged = false; let busy = false;
+  const initialDate = post?.event_at ? luandaInput(post.event_at) : opts.date ? `${opts.date}T09:00` : '';
   const s = openSheet(`<h3>${edit ? 'Editar publicação' : 'Nova publicação'}</h3>
     <div class="seg" id="seg">${Object.keys(TYPE).map(k => `<button data-k="${k}" class="${k === type ? 'on' : ''}">${TYPE[k][0]}</button>`).join('')}</div>
     <div id="err"></div>
     <label class="field"><span>Título</span><input class="in" id="t" maxlength="140" value="${esc(post?.title || '')}" placeholder="Ex.: Workshop de Arduino"></label>
-    <label class="field"><span>Descrição</span><textarea class="in" id="b" maxlength="6000" placeholder="Escreve os detalhes… podes mencionar membros com @utilizador">${esc(post?.body || '')}</textarea></label>
-    <div id="evf"><label class="field"><span id="dl">Data e hora</span><input class="in" type="datetime-local" id="d" value="${post?.event_at ? toLocalInput(post.event_at) : ''}"></label>
+    <label class="field"><span>Descrição</span><textarea class="in" id="b" maxlength="6000" placeholder="${isAdmin() ? 'Escreve os detalhes… podes mencionar membros com @utilizador' : 'Escreve os detalhes…'}">${esc(post?.body || '')}</textarea></label>
+    <div id="evf"><label class="field"><span id="dl">Data e hora de Luanda</span><input class="in" type="datetime-local" id="d" value="${esc(initialDate)}"></label>
     <label class="field"><span>Local</span><input class="in" id="l" maxlength="120" value="${esc(post?.location || '')}" placeholder="Ex.: Laboratório de Informática"></label></div>
     <div class="field"><span>Imagem de capa (opcional)</span><div class="imgsel"><div class="pv" id="pv" style="${cover ? `background-image:url(/api/files/${cover})` : ''}">${cover ? '' : 'Sem imagem'}</div><button class="btn ghost sm" id="pick">Escolher</button><button class="btn ghost sm" id="rm" ${cover ? '' : 'hidden'}>Remover</button></div></div>
     <label class="row" style="margin-bottom:16px"><input type="checkbox" id="pn" ${post?.pinned ? 'checked' : ''}> <span class="sm">📌 Fixar no topo</span></label>
     <button class="btn block" id="go">${edit ? 'Guardar alterações' : 'Publicar'}</button>`);
   const q = x => $(x, s.el);
-  const sync = () => { $$('#seg button', s.el).forEach(b => b.classList.toggle('on', b.dataset.k === type)); q('#evf').hidden = type === 'anuncio'; q('#dl').textContent = type === 'evento' ? 'Data e hora (obrigatório)' : 'Data e hora (opcional)'; };
+  const sync = () => { $$('#seg button', s.el).forEach(b => b.classList.toggle('on', b.dataset.k === type)); q('#evf').hidden = type === 'anuncio'; q('#dl').textContent = type === 'evento' ? 'Data e hora de Luanda (obrigatório)' : 'Data e hora de Luanda (opcional)'; };
   q('#seg').onclick = e => { const b = e.target.closest('[data-k]'); if (b) { type = b.dataset.k; sync(); } }; sync();
   q('#pick').onclick = async () => { const f = await pickFile('image/*'); if (!f) return; try { btnBusy(q('#pick'), true, 'A enviar…'); const r = await uploadImage(f, 1400, .82); cover = r.id; coverChanged = true; q('#pv').style.backgroundImage = `url(${r.url})`; q('#pv').textContent = ''; q('#rm').hidden = false; } catch (e) { toast(e.message, 'bad'); } finally { btnBusy(q('#pick'), false); } };
   q('#rm').onclick = () => { cover = null; coverChanged = true; q('#pv').style.backgroundImage = ''; q('#pv').textContent = 'Sem imagem'; q('#rm').hidden = true; };
   q('#go').onclick = async () => {
-    if (busy) return; const body = { type, title: q('#t').value.trim(), body: q('#b').value.trim(), location: q('#l').value.trim(), pinned: q('#pn').checked, event_at: type === 'anuncio' || !q('#d').value ? null : new Date(q('#d').value).getTime() };
+    if (busy) return; const body = { type, title: q('#t').value.trim(), body: q('#b').value.trim(), location: q('#l').value.trim(), pinned: q('#pn').checked, event_at: type === 'anuncio' || !q('#d').value ? null : Date.parse(q('#d').value+'+01:00') };
     if (!edit || coverChanged) body.cover = cover;
     busy = true; btnBusy(q('#go'), true);
-    try { if (edit) await PUT('/api/posts/' + post.id, body); else await POST('/api/posts', body); s.close(); toast(edit ? 'Publicação actualizada.' : 'Publicado! Os membros foram notificados. 🚀', 'ok'); Feed.type = ''; if (App.route === 'inicio') loadFeed(); else location.hash = '#/inicio'; }
+    try { if (edit) await PUT('/api/posts/' + post.id, body); else await POST('/api/posts', body); s.close(); toast(edit ? 'Publicação actualizada.' : 'Publicado! Os membros foram notificados. 🚀', 'ok'); Feed.type = ''; if (opts.onSaved && App.route === 'agenda') opts.onSaved(body); else if (App.route === 'inicio') loadFeed(); else location.hash = '#/inicio'; }
     catch (e) { q('#err').innerHTML = `<div class="err">${esc(e.message)}</div>`; busy = false; btnBusy(q('#go'), false); }
   };
 }
@@ -163,33 +164,38 @@ Views.membros = async function (el) {
 };
 function showMember(id) {
   const u = App.users[id]; if (!u) return; const self = u.id === App.user.id;
-  const s = openSheet(`<div class="prof">${avatar(u, 'lg', true)}<h3>${esc(u.name)}</h3><div class="mut sm">@${esc(u.username)}</div>
+  const s = openSheet(`<div class="prof">${u.avatar ? `<button data-view-avatar aria-label="Ampliar foto de perfil">${avatar(u, 'lg', true)}</button>` : avatar(u, 'lg', true)}<h3>${esc(u.name)}</h3><div class="mut sm">@${esc(u.username)}</div>
     <div class="tags"><span class="tag role ${u.role}">${roleLabel(u.role)}</span>${u.cargo ? `<span class="tag role editor">${esc(u.cargo)}</span>` : ''}${u.turma ? `<span class="tag anuncio">${esc(u.turma)}</span>` : ''}</div>
     ${u.bio ? `<p>${esc(u.bio)}</p>` : ''}<div class="xs mut">${App.online.has(u.id) ? '🟢 Online agora' : u.last_seen ? 'Visto ' + ago(u.last_seen) : ''}</div>
     ${self ? '' : `<button class="btn block" id="dm" style="margin-top:16px">${ic('chat')} Enviar mensagem</button>`}</div>`);
+  const photo = $('[data-view-avatar]',s.el); if (photo) photo.onclick = () => showAvatar(u,photo);
   const b = $('#dm', s.el); if (b) b.onclick = async () => { try { const r = await POST('/api/rooms/dm', { user: u.id }); s.close(); location.hash = '#/chat/' + r.id; } catch (e) { toast(e.message, 'bad'); } };
 }
 
 /* ================= PERFIL ================= */
 Views.perfil = function (el) {
-  const u = App.user; let avatarId = undefined;
+  const u = App.user;
   el.innerHTML = `<div class="page-h"><div class="grow"><h2>O meu perfil</h2></div></div>
-    <div class="card" style="padding:18px"><div class="row" style="margin-bottom:16px"><button id="av" style="position:relative">${avatar(u, 'lg')}<span style="position:absolute;right:-2px;bottom:-2px;background:var(--blue);width:30px;height:30px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--bg2)">${ic('camera')}</span></button>
-      <div class="grow"><h3>${esc(u.name)}</h3><div class="mut sm">@${esc(u.username)}</div><div class="row wrap" style="margin-top:6px"><span class="tag role ${u.role}">${roleLabel(u.role)}</span>${u.cargo ? `<span class="tag role editor">${esc(u.cargo)}</span>` : ''}</div></div></div>
+    <div class="card club-profile-hero" style="padding:18px"><div class="row" style="margin-bottom:16px"><button id="av" aria-label="${u.avatar ? 'Ampliar foto de perfil' : 'Adicionar foto de perfil'}">${avatar(u, 'lg')}</button>
+      <div class="grow"><h3>${esc(u.name)}</h3><div class="mut sm">@${esc(u.username)}</div><div class="row wrap" style="margin-top:6px"><span class="tag role ${u.role}">${roleLabel(u.role)}</span>${u.cargo ? `<span class="tag role editor">${esc(u.cargo)}</span>` : ''}</div><div class="row club-profile-actions"><button class="btn ghost sm" id="av-edit">${ic('camera')} ${u.avatar ? 'Alterar foto' : 'Adicionar foto'}</button></div></div></div>
       <div id="pe"></div>
       <label class="field"><span>Nome completo</span><input class="in" id="n" value="${esc(u.name)}" maxlength="60"></label>
       <label class="field"><span>Classe / turma</span><input class="in" id="tm" value="${esc(u.turma)}" maxlength="40" placeholder="Ex.: 12.ª Informática"></label>
       <label class="field"><span>Email (opcional)</span><input class="in" id="em" type="email" value="${esc(u.email || '')}"></label>
       <label class="field"><span>Sobre mim</span><textarea class="in" id="bio" maxlength="240" style="min-height:80px" placeholder="Conta aos colegas o que gostas de fazer…">${esc(u.bio)}</textarea></label>
-      <button class="btn block" id="sv">Guardar perfil</button></div>
+      <button class="btn block" id="sv">Guardar perfil</button></div>${accentControls()}
     <div class="sec-t">Mais</div>
     <div class="mlist">
+      <a class="card mem" href="#/cartao" style="color:var(--txt);text-decoration:none">${ic('card')}<div class="grow"><b>Cartão de membro</b><span class="xs mut">Identificação do clube com QR verificável</span></div></a>
       <button class="card mem" id="qrb">${ic('qr')}<div class="grow" style="text-align:left"><b>Convidar para o clube</b><span class="xs mut">QR code e ligação do portal</span></div></button>
       ${isAdmin() ? `<button class="card mem" onclick="location.hash='#/admin'">${ic('shield')}<div class="grow" style="text-align:left"><b>Painel de administração</b><span class="xs mut">Aprovar membros, canais, funções</span></div></button>` : ''}
       <button class="card mem" id="nt">${ic('bell')}<div class="grow" style="text-align:left"><b>Notificações no dispositivo</b><span class="xs mut" id="nts">${'Notification' in window ? (Notification.permission === 'granted' ? 'Activadas' : 'Toca para activar') : 'Não suportado'}</span></div></button>
       <button class="card mem" id="pw">${ic('key')}<div class="grow" style="text-align:left"><b>Alterar palavra-passe</b></div></button>
       <button class="card mem" id="lo" style="color:#ff8b92">${ic('logout')}<div class="grow" style="text-align:left"><b>Terminar sessão</b></div></button></div>`;
-  $('#av', el).onclick = async () => { const f = await pickFile('image/*'); if (!f) return; try { const r = await uploadImage(f, 400, .85); avatarId = r.id; await PUT('/api/me', { avatar: r.id }); App.user.avatar = r.id; toast('Foto actualizada.', 'ok'); Views.perfil(el); App.refreshChrome(); } catch (e) { toast(e.message, 'bad'); } };
+  bindAccents(el);
+  const av = $('#av', el), avEdit = $('#av-edit', el);
+  avEdit.onclick = async () => { const f = await pickFile('image/*'); if (!f) return; btnBusy(avEdit,true); try { const r = await uploadImage(f, 640, .87); await PUT('/api/me', { avatar: r.id }); if (App.user?.id !== u.id) return; App.user.avatar = r.id; toast('Foto actualizada.', 'ok'); if(av.isConnected && App.route==='perfil') Views.perfil(el); App.refreshChrome(); } catch (e) { toast(e.message, 'bad'); btnBusy(avEdit,false); } };
+  av.onclick = () => u.avatar ? showAvatar(u,av) : avEdit.click();
   $('#sv', el).onclick = async () => { try { btnBusy($('#sv', el), true); const r = await PUT('/api/me', { name: $('#n', el).value, turma: $('#tm', el).value, email: $('#em', el).value, bio: $('#bio', el).value }); Object.assign(App.user, r.user, { email: $('#em', el).value }); toast('Perfil guardado.', 'ok'); App.refreshChrome(); Views.perfil(el); } catch (e) { $('#pe', el).innerHTML = `<div class="err">${esc(e.message)}</div>`; btnBusy($('#sv', el), false); } };
   $('#qrb', el).onclick = () => location.hash = '#/convite';
   $('#nt', el).onclick = async () => { if (!('Notification' in window)) return toast('O teu navegador não suporta notificações.', 'bad'); const p = await Notification.requestPermission(); $('#nts', el).textContent = p === 'granted' ? 'Activadas' : 'Bloqueadas nas definições do navegador'; if (p === 'granted') toast('Vais receber avisos quando o portal estiver aberto em segundo plano.', 'ok'); };
@@ -204,7 +210,7 @@ Views.perfil = function (el) {
 const Adm = { tab: 'pedidos', users: [] };
 Views.admin = async function (el) {
   if (!isAdmin()) { el.innerHTML = '<div class="err">Apenas administradores.</div>'; return; }
-  el.innerHTML = `<div class="page-h"><div class="grow"><h2>Administração</h2><p>Gere membros, funções e canais</p></div></div><div id="st" class="stats"></div>
+  el.innerHTML = `<div class="page-h"><div class="grow"><h2>Administração</h2><p>Gere membros, funções e canais</p></div></div><div class="card club-admin-export"><div class="grow"><b>Exportar CSV</b><div class="xs mut">Lista de membros ou actividade pública dos últimos 30 dias.</div></div><a class="btn ghost sm" href="/api/admin/export/members.csv" download>${ic('download')} Membros</a><a class="btn ghost sm" href="/api/admin/export/activity.csv" download>${ic('download')} Actividade</a></div><div id="st" class="stats"></div>
     <div class="chips" id="at">${[['pedidos', 'Pedidos'], ['membros', 'Membros'], ['canais', 'Canais']].map(([k, l]) => `<button class="chip ${Adm.tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="ab"></div>`;
   $('#at', el).onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; Adm.tab = b.dataset.t; $$('#at .chip', el).forEach(c => c.classList.toggle('on', c === b)); drawAdm(); };
   try { const [st, us] = await Promise.all([GET('/api/admin/stats'), GET('/api/admin/users')]); Adm.users = us.users;

@@ -47,14 +47,14 @@ const GET = u => api('GET', u), POST = (u, b = {}) => api('POST', u, b), PUT = (
 
 /* ---- tempo (pt) ---- */
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
-const DIAS = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+
 const p2 = n => String(n).padStart(2, '0');
 const fTime = t => { const d = new Date(t); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 function fDay(t) { const d = new Date(t), n = new Date(); if (sameDay(d, n)) return 'Hoje'; if (sameDay(d, new Date(n - 864e5))) return 'Ontem'; return `${d.getDate()} de ${MESES[d.getMonth()]}${d.getFullYear() !== n.getFullYear() ? ' de ' + d.getFullYear() : ''}`; }
-const fFull = t => { const d = new Date(t); return `${DIAS[d.getDay()]}, ${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()} às ${fTime(t)}`; };
+
 function ago(t) { const s = Math.max(1, (Date.now() - t) / 1000); if (s < 60) return 'agora mesmo'; if (s < 3600) return `há ${Math.floor(s / 60)} min`; if (s < 86400) return `há ${Math.floor(s / 3600)} h`; if (s < 172800) return 'ontem'; return `há ${Math.floor(s / 86400)} dias`; }
-const toLocalInput = t => { const d = new Date(t); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+
 
 /* ---- texto com menções e ligações ---- */
 function fmtText(t, selfUser) {
@@ -65,8 +65,10 @@ function fmtText(t, selfUser) {
 const initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
 function avatar(u, cls = '', dot = false) {
   u = u || {}; const on = dot && App.online.has(u.id);
-  return `<span class="av ${cls}" data-u="${esc(u.id || '')}">${u.avatar ? `<img src="/api/files/${esc(u.avatar)}" alt="" loading="lazy">` : esc(initials(u.name))}${on ? '<i class="dot"></i>' : ''}</span>`;
+  const tone = [...String(u.id || u.name || '')].reduce((n, c) => n + c.codePointAt(0), 0) % 4;
+  return `<span class="av ${cls}" data-u="${esc(u.id || '')}" data-tone="${tone}" aria-hidden="true"><span class="av-face"><span>${esc(initials(u.name) || '?')}</span>${u.avatar ? `<img src="/api/files/${encodeURIComponent(u.avatar)}" alt="" decoding="async" draggable="false">` : ''}</span>${on ? '<i class="dot"></i>' : ''}</span>`;
 }
+document.addEventListener('error', e => { if (e.target instanceof HTMLImageElement && e.target.matches('.av-face img')) e.target.remove(); }, true);
 const roleLabel = r => ({ admin: 'Admin', editor: 'Editor', member: 'Membro' }[r] || r);
 const isEditor = () => App.user && (App.user.role === 'admin' || App.user.role === 'editor');
 const isAdmin = () => App.user && App.user.role === 'admin';

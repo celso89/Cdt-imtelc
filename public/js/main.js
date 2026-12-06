@@ -1,12 +1,15 @@
 /* Arranque, autenticação, estrutura da app, rotas e sincronização */
-const NAV = [['inicio', 'home', 'Início'], ['galeria', 'image', 'Galeria'], ['chat', 'chat', 'Chat'], ['membros', 'users', 'Membros'], ['perfil', 'user', 'Perfil']];
+const NAV = [['painel', 'dashboard', 'Painel'], ['agenda', 'calendar', 'Agenda'], ['chat', 'chat', 'Conversas'], ['membros', 'users', 'Membros'], ['perfil', 'user', 'Perfil']];
+const SIDE_NAV = [...NAV.slice(0, 4), ['ranking', 'trophy', 'Ranking XP'], ['inicio', 'home', 'Publicações'], ['galeria', 'image', 'Galeria']];
 const hideBoot = () => { const b = $('#boot'); if (!b) return; b.classList.add('off'); setTimeout(() => b.remove(), 400); };
 const appEl = () => $('#app');
 const MOTTO = 'Imaginar é o primeiro passo, inventar é o nosso desafio';
 
 /* ---------- ecrã de entrada ---------- */
 async function showAuth(msg, tab = 'login') {
-  stopLoop(); document.title = 'Clube de Tecnologia IMTELC'; appEl().innerHTML = '';
+  stopLoop(); if (Chat.mounted) { Chat.leave(); Chat.mounted = false; } while (sheets.length) sheets[sheets.length - 1].close();
+  $('.npanel')?.remove(); App.users = {}; App.roomUnread = {}; App.pending = 0; App.online = new Set(); initAccent();
+  document.title = 'Clube de Tecnologia IMTELC'; appEl().innerHTML = '';
   let info = { members: 1 }; GET('/api/public/info').then(i => { info = i; if (i.members === 0 && $('#first')) $('#first').hidden = false; }).catch(() => { });
   appEl().innerHTML = `<div class="auth"><section class="hero"><img class="logo" src="/img/logo.png" alt="Brasão do Clube de Tecnologia IMTELC">
       <h1>Clube de <b>Tecnologia</b> IMTELC</h1><p>O portal exclusivo dos membros do clube: anúncios, eventos, actividades, galeria e bate-papo.</p><span class="motto">${MOTTO}</span>${mascotImg.replace('<img', '<img class="mascot"')}</section>
@@ -70,18 +73,19 @@ function celebrate() {
 
 /* ---------- estrutura (menu, topo) ---------- */
 function buildShell() {
-  const u = App.user; document.title = 'Clube de Tecnologia IMTELC';
+  const u = App.user; initAccent(); document.title = 'Clube de Tecnologia IMTELC';
   const navBtn = ([k, i, l], cls) => `<button class="${cls}" data-n="${k}">${ic(i)}<span>${l}</span>${k === 'chat' ? '<span class="badge" data-nb hidden></span>' : ''}</button>`;
   appEl().innerHTML = `<div class="shell"><aside class="side"><div class="brand"><img src="/img/logo.png" alt=""><span>Clube de Tecnologia<small>IMTELC</small></span></div>
-      ${NAV.slice(0, 4).map(n => navBtn(n, 'nv')).join('')}<button class="nv" data-n="convite">${ic('qr')}<span>Convidar</span></button>${isAdmin() ? `<button class="nv" data-n="admin">${ic('shield')}<span>Administração</span><span class="badge" data-pb hidden></span></button>` : ''}
+      ${SIDE_NAV.map(n => navBtn(n, 'nv')).join('')}${isAdmin() ? `<button class="nv" data-n="admin">${ic('shield')}<span>Administração</span><span class="badge" data-pb hidden></span></button>` : ''}
       <div class="me"><button class="nv" data-n="perfil" id="sme" style="width:100%;gap:10px"></button></div></aside>
     <div class="main"><header class="top"><div class="brand"><img src="/img/logo.png" alt=""><span>CDT<small>IMTELC</small></span></div><span class="grow"></span>
+      <button class="club-search-key" id="tsearch" aria-label="Pesquisa rápida" aria-keyshortcuts="Control+k Meta+k">${ic('search')}<span>Pesquisa rápida</span><kbd>Ctrl K</kbd></button>
       ${isAdmin() ? `<button class="ibtn" id="tadm" aria-label="Administração">${ic('shield')}<span class="badge" data-pb hidden style="position:absolute;top:-5px;right:-5px"></span></button>` : ''}
       <button class="ibtn bell" id="bell" aria-label="Notificações">${ic('bell')}<span class="badge" id="bn" hidden></span></button><button id="tme" aria-label="Perfil"></button></header>
       <main id="view"></main><nav class="nav">${NAV.map(n => navBtn(n, '')).join('')}</nav></div></div>`;
   $$('[data-n]').forEach(b => b.onclick = () => location.hash = '#/' + b.dataset.n);
   const ta = $('#tadm'); if (ta) ta.onclick = () => location.hash = '#/admin';
-  $('#tme').onclick = () => location.hash = '#/perfil'; $('#bell').onclick = toggleBell; App.refreshChrome(); App.updateBadges();
+  $('#tme').onclick = () => location.hash = '#/perfil'; $('#bell').onclick = toggleBell; $('#tsearch').onclick = openQuickSearch; App.refreshChrome(); App.updateBadges();
   hideBoot(); render();
 }
 App.refreshChrome = function () {
@@ -100,17 +104,19 @@ App.updateBadges = function () {
 /* ---------- rotas ---------- */
 async function render() {
   if (!App.user || App.user.status !== 'active' || !$('#view')) return;
-  const [, name = 'inicio', arg] = location.hash.split('/'); let route = name; const el = $('#view');
+  const [, name = 'painel', arg] = location.hash.split('/'); let route = name || 'painel'; const el = $('#view');
   if (route === 'post') route = 'inicio';
-  if (!Views[route] || (route === 'admin' && !isAdmin())) { location.hash = '#/inicio'; return; }
+  if (!Object.hasOwn(Views, route) || (route === 'admin' && !isAdmin())) { location.hash = '#/painel'; return; }
   const prev = App.route; App.route = route;
-  $$('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === route));
+  $$('[data-n]').forEach(b => { const on = b.dataset.n === route; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (route === 'chat' && prev === 'chat' && Chat.mounted && $('#chat')) {
-    if (arg) Chat.open(arg); else { $('#chat').classList.remove('open'); Chat.cur = null; drawRooms(); if (desktop()) Chat.open('geral'); } App.syncNow(); return;
+    if (arg) Chat.open(arg); else { Chat.leave(); $('#chat').classList.remove('open'); drawRooms(); const first = Chat.defaultRoom(); if (desktop() && first) Chat.open(first); } App.syncNow(); return;
   }
-  if (prev === 'chat') { Chat.mounted = false; Chat.cur = null; if (Chat.audio) Chat.audio.pause(); }
+  if (prev === 'chat') { Chat.leave(); Chat.mounted = false; }
   el.classList.toggle('full', route === 'chat'); el.scrollTop = 0; window.scrollTo(0, 0);
-  try { await Views[route](el, arg, false); } catch (e) { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  const destination = location.hash;
+  try { await Views[route](el, arg, false); } catch (e) { if (location.hash === destination) el.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  if (location.hash !== destination) return;
   if (name === 'post' && arg) { openPost(arg); history.replaceState(null, '', '#/inicio'); }
   App.syncNow();
 }
@@ -132,16 +138,19 @@ async function toggleBell() {
 
 /* ---------- sincronização ---------- */
 let timer = null, busy = false, running = false;
-const wait = () => !App.user ? 0 : App.user.status !== 'active' ? 5000 : document.hidden ? 20000 : (App.route === 'chat' && Chat.cur) ? 2500 : 6000;
+const wait = () => !App.user ? 0 : App.user.status !== 'active' ? 5000 : (App.route === 'chat' && Chat.cur && Chat.syncMore) ? 100 : document.hidden ? 20000 : (App.route === 'chat' && Chat.cur) ? 2500 : 6000;
 function stopLoop() { running = false; clearTimeout(timer); }
 function loop() { running = true; clearTimeout(timer); timer = setTimeout(async () => { await syncOnce(); if (running) loop(); }, wait() || 6000); }
 App.syncNow = () => { if (!App.user) return; clearTimeout(timer); syncOnce().finally(() => { if (running) loop(); }); };
 async function syncOnce() {
   if (busy || !App.user) return; busy = true;
-  const room = App.user.status === 'active' && App.route === 'chat' ? Chat.cur : null; const q = new URLSearchParams({ nafter: App.nafter }); if (room) { q.set('room', room); q.set('after', Chat.after); }
-  try { handleSync(await GET('/api/sync?' + q), room); } catch (e) { /* sem rede: tenta no próximo ciclo */ } finally { busy = false; }
+  const viewer = App.user;
+  const room = viewer.status === 'active' && App.route === 'chat' && !Chat.loading ? Chat.cur : null;
+  const cursor = room ? Chat.cursor : null;
+  const q = new URLSearchParams({ nafter: App.nafter }); if (room) { q.set('room', room); if (cursor) q.set('cursor', cursor); else q.set('after', Chat.after || 0); }
+  try { const d = await GET('/api/sync?' + q); if (viewer === App.user) handleSync(d, room, cursor); } catch (e) { /* sem rede: tenta no próximo ciclo */ if (room === Chat.cur) Chat.syncMore = false; } finally { busy = false; }
 }
-function handleSync(d, room) {
+function handleSync(d, room, cursor) {
   const u = App.user; if (!u) return; const was = u.status;
   if (d.me.status !== was) { u.status = d.me.status; if (d.me.status === 'active') { u.role = d.me.role; u.cargo = d.me.cargo; celebrate(); return; } return enter(); }
   if (d.me.role !== u.role || d.me.cargo !== (u.cargo || '')) { const promoted = d.me.role === 'admin' && u.role !== 'admin'; u.role = d.me.role; u.cargo = d.me.cargo; if (u.status === 'active') { buildShell(); if (promoted) toast('Agora és administrador do portal. 🛡️', 'big'); } }
@@ -153,7 +162,7 @@ function handleSync(d, room) {
   if (!first && after > before && document.hidden) notifySys('Nova mensagem no bate-papo', 'Abre o portal para ver.', '#/chat');
   App.online = new Set(d.online || []); App.pending = d.pending || 0; App.updateBadges();
   $$('.av[data-u]').forEach(a => { const on = App.online.has(a.dataset.u); const dot = $('.dot', a); if (on && !dot) a.insertAdjacentHTML('beforeend', '<i class="dot"></i>'); else if (!on && dot) dot.remove(); });
-  if (d.messages && room && room === Chat.cur && App.route === 'chat') Chat.onSync(d.messages, d.now);
+  if (d.messages && room && room === Chat.cur && App.route === 'chat' && Chat.cursor === cursor) { Chat.syncMore = !!d.more; Chat.onSync(d.messages, d.now, d); }
   if (App.route === 'chat' && Chat.cur && (App.roomUnread[Chat.cur] || 0) > 0 && Chat.atBottom) { POST(`/api/rooms/${Chat.cur}/read`).catch(() => { }); App.roomUnread[Chat.cur] = 0; App.updateBadges(); }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && App.user) App.syncNow(); });
